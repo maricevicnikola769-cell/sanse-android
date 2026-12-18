@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Broj verzije raste sa svakim pokretanjem na GitHubu, pa se nova verzija instalira preko stare.
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'app.web.sanse13176'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.web.sanse13176'
+        minSdk 21
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'nema-kljuca.p12')
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias 'sanse'
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+            storeType 'pkcs12'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
