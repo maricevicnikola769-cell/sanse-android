@@ -26,17 +26,20 @@ jobs:
       - name: Pripremi kljuc za potpisivanje
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RAW_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Nedostaje secret KEYSTORE_BASE64. Pogledaj UPUTSTVO-APK.md, korak 3."
+            echo "::error::Nedostaje secret KEYSTORE_BASE64."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sanse.p12"
+          printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > "$RUNNER_TEMP/sanse.p12"
+          CLEAN=$(printf '%s' "$RAW_PASSWORD" | tr -cd 'A-Za-z0-9')
+          echo "Duzina lozinke posle ciscenja: ${#CLEAN} (treba 20)"
+          echo "::add-mask::$CLEAN"
+          echo "KEYSTORE_PASSWORD=$CLEAN" >> "$GITHUB_ENV"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/sanse.p12" >> "$GITHUB_ENV"
 
       - name: Napravi APK
-        env:
-          KEYSTORE_FILE: ${{ runner.temp }}/sanse.p12
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Preimenuj
