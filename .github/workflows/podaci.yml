@@ -1,1 +1,63 @@
+name: Povuci rezultate
 
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  podaci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Povuci Premijer ligu, La Ligu i Serie A
+        env:
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+        run: |
+          mkdir -p data
+          cat > /tmp/povuci.mjs <<'JS'
+          import { writeFileSync } from 'node:fs';
+          const KLJUC = (process.env.FOOTBALL_DATA_KEY || '').replace(/[^A-Za-z0-9]/g, '');
+          if (!KLJUC) { console.error('Nema tajne FOOTBALL_DATA_KEY'); process.exit(1); }
+          const SEZONA = 2026;
+          const ime = (t) => t.shortName || t.name;
+          const pauza = (ms) => new Promise((r) => setTimeout(r, ms));
+          let greske = 0;
+          for (const kod of ['PL', 'PD', 'SA']) {
+            const res = await fetch(`https://api.football-data.org/v4/competitions/${kod}/matches?season=${SEZONA}`, { headers: { 'X-Auth-Token': KLJUC } });
+            if (!res.ok) { console.error(kod, res.status, await res.text()); greske++; await pauza(7000); continue; }
+            const { matches = [] } = await res.json();
+            const rezultati = matches
+              .filter((m) => m.status === 'FINISHED' && m.score?.fullTime?.home != null)
+              .map((m) => ({ md: m.matchday, utc: m.utcDate, h: ime(m.homeTeam), a: ime(m.awayTeam),
+                hs: m.score.fullTime.home, as: m.score.fullTime.away,
+                hth: m.score.halfTime?.home ?? null, hta: m.score.halfTime?.away ?? null }))
+              .sort((x, y) => x.utc.localeCompare(y.utc));
+            const buduce = matches.filter((m) => ['SCHEDULED', 'TIMED'].includes(m.status));
+            const kolo = buduce.length ? Math.min(...buduce.map((m) => m.matchday)) : null;
+            const parovi = buduce.filter((m) => m.matchday === kolo)
+              .sort((x, y) => x.utcDate.localeCompare(y.utcDate))
+              .map((m) => ({ utc: m.utcDate, h: ime(m.homeTeam), a: ime(m.awayTeam) }));
+            writeFileSync(`data/${kod}.json`, JSON.stringify({ sezona: '2026/27', kolo, parovi, rezultati, azurirano: new Date().toISOString() }));
+            console.log(`${kod}: ${rezultati.length} rezultata, sledece kolo ${kolo}`);
+            await pauza(7000);
+          }
+          if (greske) process.exit(1);
+          JS
+          node /tmp/povuci.mjs
+
+      - name: Sacuvaj podatke
+        run: |
+          git config user.name "sanse-bot"
+          git config user.email "sanse-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "Podaci $(date -u +%F)"
+          git push
