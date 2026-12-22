@@ -42,7 +42,7 @@ jobs:
                 hs: m.score.fullTime.home, as: m.score.fullTime.away,
                 hth: m.score.halfTime?.home ?? null, hta: m.score.halfTime?.away ?? null }))
               .sort((x, y) => x.utc.localeCompare(y.utc));
-            const buduce = matches.filter((m) => ['SCHEDULED', 'TIMED'].includes(m.status));
+            const buduce = matches.filter((m) => ['SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED', 'SUSPENDED'].includes(m.status));
             const kolo = buduce.length ? Math.min(...buduce.map((m) => m.matchday)) : null;
             const parovi = buduce.filter((m) => m.matchday === kolo)
               .sort((x, y) => x.utcDate.localeCompare(y.utcDate))
@@ -54,45 +54,6 @@ jobs:
           if (greske) process.exit(1);
           JS
           node /tmp/povuci.mjs
-
-      - name: Povuci povrede (API-Football)
-        continue-on-error: true
-        env:
-          API_SPORTS_KEY: ${{ secrets.API_SPORTS_KEY }}
-        run: |
-          cat > /tmp/povrede.mjs <<'JS'
-          import { writeFileSync } from 'node:fs';
-          const KLJUC = (process.env.API_SPORTS_KEY || '').replace(/[^A-Za-z0-9]/g, '');
-          const out = { azurirano: new Date().toISOString(), greske: [], lige: {} };
-          if (!KLJUC) { out.greske.push('Nema tajne API_SPORTS_KEY'); writeFileSync('data/POVREDE.json', JSON.stringify(out)); process.exit(0); }
-          const get = async (put) => {
-            const r = await fetch('https://v3.football.api-sports.io/' + put, { headers: { 'x-apisports-key': KLJUC } });
-            const j = await r.json();
-            const e = j.errors && (Array.isArray(j.errors) ? j.errors : Object.values(j.errors));
-            if (e && e.length) out.greske.push(put + ': ' + e.join(' | '));
-            return j.response || [];
-          };
-          const sad = Date.now(), do10 = sad + 10 * 864e5;
-          for (const [kod, id] of [['PL', 39], ['PD', 140], ['SA', 135]]) {
-            const inj = await get(`injuries?league=${id}&season=2026`);
-            const timovi = {};
-            for (const x of inj) {
-              const t = Date.parse(x.fixture?.date || '');
-              if (!(t >= sad - 3 * 36e5 && t <= do10)) continue;
-              const ime = x.team?.name || '?';
-              (timovi[ime] ||= []);
-              if (!timovi[ime].some((p) => p.igrac === x.player?.name))
-                timovi[ime].push({ igrac: x.player?.name, tip: x.player?.type, razlog: x.player?.reason, datum: x.fixture?.date });
-            }
-            const ts = await get(`players/topscorers?league=${id}&season=2026`);
-            const strelci = ts.map((p) => ({ igrac: p.player?.name, tim: p.statistics?.[0]?.team?.name, golovi: p.statistics?.[0]?.goals?.total ?? 0 }));
-            out.lige[kod] = { ukupnoZapisa: inj.length, timovi, strelci };
-            console.log(kod, 'zapisa', inj.length, 'timova sa izostancima', Object.keys(timovi).length, 'strelaca', strelci.length);
-          }
-          if (out.greske.length) console.log('Greske:', out.greske.join(' / '));
-          writeFileSync('data/POVREDE.json', JSON.stringify(out));
-          JS
-          node /tmp/povrede.mjs
 
       - name: Sacuvaj podatke
         run: |
